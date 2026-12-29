@@ -66,6 +66,9 @@ async function parse<T>(res: Response): Promise<T> {
     const body = (isJson ? data : {}) as { message?: string; details?: unknown };
     throw new ApiError(res.status, body.message ?? res.statusText, body.details);
   }
+  if (!isJson) {
+    throw new ApiError(502, 'API server is not reachable');
+  }
   return data as T;
 }
 
@@ -74,17 +77,22 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function doRefresh(): Promise<Session | null> {
   const run = async (): Promise<Session | null> => {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-PF-CSRF': '1' } });
-      if (res.ok) {
-        const data = (await res.json()) as Session;
-        accessToken = data.accessToken;
-        return data;
+      try {
+        const res = await fetch(`${BASE}/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'X-PF-CSRF': '1' } });
+        const isJson = (res.headers.get('content-type') ?? '').includes('json');
+        if (res.ok && isJson) {
+          const data = (await res.json()) as Session;
+          accessToken = data.accessToken;
+          return data;
+        }
+        if (res.status === 401 && attempt === 0) {
+          await sleep(400); // another tab may be rotating the cookie right now; retry once with the new one
+          continue;
+        }
+        return null;
+      } catch {
+        return null;
       }
-      if (res.status === 401 && attempt === 0) {
-        await sleep(400); // another tab may be rotating the cookie right now; retry once with the new one
-        continue;
-      }
-      return null;
     }
     return null;
   };

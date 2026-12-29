@@ -31,19 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     api.setSessionExpiredHandler(clear);
     let cancelled = false;
-    try {
-      const demo = sessionStorage.getItem('pf_demo_user');
-      if (demo) {
-        setUser(JSON.parse(demo) as Profile);
-        setStatus('authed');
-        return () => {
-          cancelled = true;
-          api.setSessionExpiredHandler(null);
-        };
-      }
-    } catch {
-      // ignore
-    }
+    try { sessionStorage.removeItem('pf_demo_user'); } catch {}
     // Resume the session from the httpOnly refresh cookie (the access token is memory-only).
     api.refreshSession().then((s) => {
       if (cancelled) return;

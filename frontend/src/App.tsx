@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthContext';
 import { AppShell } from '@/components/layout/AppShell';
@@ -61,13 +61,41 @@ function NotFound() {
   );
 }
 
+class AppErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch(err: Error, info: ErrorInfo) {
+    console.error('App render error:', err, info);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-full items-center justify-center bg-bg p-6 text-fg">
+          <div className="max-w-md rounded-xl border border-border bg-surface p-6 text-center shadow-3d">
+            <h1 className="text-lg font-semibold">Something went wrong</h1>
+            <p className="mt-2 text-sm text-muted">The page encountered an unexpected error. Return home or reload to continue.</p>
+            <div className="mt-4 flex justify-center gap-2">
+              <a href="/" className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-fg">Back to Home</a>
+              <button type="button" onClick={() => window.location.reload()} className="rounded-lg border border-border bg-surface-2 px-4 py-2 text-sm font-medium">Reload</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   useEffect(() => {
     applyTheme(getSavedTheme());
   }, []);
 
   return (
-    <Routes>
+    <AppErrorBoundary>
+      <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -96,5 +124,6 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </AppErrorBoundary>
   );
 }
