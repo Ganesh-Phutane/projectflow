@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ProjectReportView } from '@/components/projects/ProjectReportView';
 import { useToast } from '@/components/toast';
-import { Badge, Button, Card, CardHeader, Dialog, EmptyState, ErrorBanner, Field, Input, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
+import { Badge, Button, Card, CardHeader, Checkbox, Dialog, EmptyState, ErrorBanner, Field, Input, PageHeader, Select, Spinner, Tabs } from '@/components/ui';
 import { api } from '@/lib/api';
 import { CATEGORY_LABEL } from '@/lib/constants';
 import { useProjectsList } from '@/lib/hooks';
@@ -38,7 +38,7 @@ export function NotificationsPage() {
       <PageHeader
         title="Notifications"
         description="Assignments, comments, completions and due-date reminders."
-        actions={<><label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[rgb(var(--primary))]" checked={unreadOnly} onChange={(e) => { setUnreadOnly(e.target.checked); setPage(1); }} /> Unread only</label><Button variant="secondary" onClick={() => readAll.mutate()} loading={readAll.isPending} disabled={!q.data?.unreadCount}><Check className="h-4 w-4" aria-hidden /> Mark all read</Button></>}
+        actions={<><Checkbox label="Unread only" checked={unreadOnly} onChange={(e) => { setUnreadOnly(e.target.checked); setPage(1); }} /><Button variant="secondary" onClick={() => readAll.mutate()} loading={readAll.isPending} disabled={!q.data?.unreadCount}><Check className="h-4 w-4" aria-hidden /> Mark all read</Button></>}
       />
       {q.isLoading ? <Spinner /> : q.isError ? <ErrorBanner error={q.error} /> : q.data!.items.length === 0 ? (
         <Card><EmptyState icon={<Bell className="h-8 w-8" aria-hidden />} title="You're all caught up" description="New notifications will appear here." /></Card>

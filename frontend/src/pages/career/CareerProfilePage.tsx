@@ -2,7 +2,7 @@ import { Check, Copy, Download, Lock, Moon, Shield, Sun, Upload, UserCircle2 } f
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useAuth, useUser } from '@/auth/AuthContext';
 import { useToast } from '@/components/toast';
-import { Button, Field, Input, Select, Textarea } from '@/components/ui';
+import { Button, Checkbox, Field, Input, Select, Textarea } from '@/components/ui';
 import { Card3D, Stage3D } from '@/components/ui/3d';
 import { SECTORS, TIMEZONE_PRESETS, useCareerWorkspace } from '@/lib/career';
 import { applyTheme, getSavedTheme, type ThemeMode } from '@/lib/theme';
@@ -206,15 +206,13 @@ export function CareerProfilePage() {
                 ['analyticsOptIn', 'Personal progress analytics'],
               ] as const
             ).map(([key, label]) => (
-              <label key={key} className="flex items-center gap-2 text-xs text-fg">
-                <input
-                  type="checkbox"
-                  checked={consent[key]}
-                  onChange={(e) => setConsent((prev) => ({ ...prev, [key]: e.target.checked }))}
-                  className="accent-primary"
-                />
-                {label}
-              </label>
+              <Checkbox
+                key={key}
+                label={label}
+                checked={consent[key]}
+                onChange={(e) => setConsent((prev) => ({ ...prev, [key]: e.target.checked }))}
+                className="text-xs"
+              />
             ))}
           </div>
 

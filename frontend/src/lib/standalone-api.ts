@@ -449,7 +449,19 @@ export function standaloneApi<T>(path: string, method = 'GET', body?: unknown): 
   const clean = path.split('?')[0];
   const orgUsers = Object.values(DEMO_ACCOUNTS)
     .filter((a) => a.user.role !== 'SUPER_ADMIN')
-    .map((a) => ({ ...a.user, isActive: true }));
+    .map((a) => ({
+      id: a.user.id,
+      email: a.user.email,
+      name: a.user.name,
+      role: a.user.role,
+      designation: a.user.designation,
+      isActive: true,
+      status: 'ACTIVE' as const,
+      lastLoginAt: daysFromNow(0),
+      createdAt: daysFromNow(-60),
+      department: a.user.department,
+      teams: [{ id: 'team-platform', name: 'Platform Engineering' }],
+    }));
 
   if (clean === '/dashboard') {
     const activeProjects = db.projects.filter((p) => p.status === 'ACTIVE').length;
@@ -645,17 +657,43 @@ export function standaloneApi<T>(path: string, method = 'GET', body?: unknown): 
         description: 'Backend services, integrations and infrastructure',
         department: { id: 'dep-eng', name: 'Engineering' },
         lead: { id: 'u-anita', name: 'Anita Desai' },
+        leadId: 'u-anita',
         members: orgUsers.slice(0, 4).map((u) => ({ id: u.id, name: u.name, role: u.role, designation: u.designation, isActive: true })),
         memberCount: 4,
       },
     ] as T;
   }
 
-  if (clean === '/departments') return [{ id: 'dep-eng', name: 'Engineering' }, { id: 'dep-ops', name: 'Operations' }] as T;
+  if (clean === '/departments') {
+    return [
+      { id: 'dep-eng', name: 'Engineering', description: 'Product engineering, QA & DevOps', userCount: 6, teamCount: 1 },
+      { id: 'dep-ops', name: 'Operations', description: 'Business operations & delivery', userCount: 2, teamCount: 0 },
+    ] as T;
+  }
   if (clean === '/users') return { items: orgUsers, total: orgUsers.length, page: 1, pageSize: 50 } as T;
   if (clean.startsWith('/users/')) {
     const id = clean.split('/')[2];
-    return (orgUsers.find((u) => u.id === id) ?? me ?? orgUsers[0]) as T;
+    const found = orgUsers.find((u) => u.id === id) ?? orgUsers[0];
+    const userIssues = db.issues.filter((i) => i.assignee?.id === found.id);
+    return {
+      ...found,
+      stats: {
+        assignedOpen: userIssues.filter((i) => i.status.category !== 'DONE').length,
+        inProgress: userIssues.filter((i) => i.status.category === 'IN_PROGRESS').length,
+        overdue: userIssues.filter((i) => i.isOverdue && i.status.category !== 'DONE').length,
+        completed: userIssues.filter((i) => i.status.category === 'DONE').length,
+      },
+      projects: db.projects.map((p) => ({ id: p.id, key: p.key, name: p.name })),
+      recentTasks: userIssues.slice(0, 5).map((i) => ({
+        id: i.id,
+        key: i.key,
+        summary: i.summary,
+        priority: i.priority,
+        dueDate: i.dueDate,
+        status: { name: i.status.name, category: i.status.category },
+        project: { key: i.project.key, name: i.project.name },
+      })),
+    } as T;
   }
   if (clean === '/notifications') {
     if (method === 'PATCH' || method === 'POST') {

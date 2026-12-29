@@ -1,5 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AlertCircle, Loader2, X } from 'lucide-react';
+import { AlertCircle, Check, Loader2, X } from 'lucide-react';
 import { forwardRef, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { cn, errorMessage, initials } from '@/lib/utils';
 
@@ -77,11 +77,31 @@ export function Field({ label, error, hint, required, children, className }: { l
   );
 }
 
-export function Checkbox({ label, className, ...p }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function Checkbox({ label, className, checked, disabled, ...p }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   return (
-    <label className={cn('inline-flex cursor-pointer items-center gap-2 text-sm', className)}>
-      <input type="checkbox" className="h-4 w-4 rounded border-border accent-[rgb(var(--primary))]" {...p} />
-      {label}
+    <label
+      className={cn(
+        'group inline-flex select-none items-center gap-2.5 text-sm text-fg',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+        className,
+      )}
+    >
+      <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
+        <input type="checkbox" checked={checked} disabled={disabled} className="peer sr-only" {...p} />
+        <span
+          aria-hidden
+          className={cn(
+            'flex h-5 w-5 items-center justify-center rounded-md border transition-all duration-150',
+            'peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-bg',
+            checked
+              ? 'border-primary bg-primary text-primary-fg shadow-[0_2px_6px_rgb(79_70_229/0.35),inset_0_1px_0_rgb(255_255_255/0.3)]'
+              : 'border-border bg-surface shadow-[inset_0_1px_2px_rgb(15_23_42/0.08)] group-hover:border-primary/60',
+          )}
+        >
+          <Check className={cn('h-3.5 w-3.5 stroke-[2.5] transition-transform duration-150', checked ? 'scale-100 opacity-100' : 'scale-50 opacity-0')} />
+        </span>
+      </span>
+      <span>{label}</span>
     </label>
   );
 }
