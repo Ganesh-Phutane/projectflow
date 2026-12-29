@@ -37,9 +37,33 @@ export function InterviewStudioPage() {
   const [currentAnswer, setCurrentAnswer] = useState('');
   const [recordedTurns, setRecordedTurns] = useState<{ question: string; answer: string; sample: string }[]>([]);
   const [listening, setListening] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [micLevel, setMicLevel] = useState(0);
+  const [micError, setMicError] = useState<string | null>(null);
   const [activeReport, setActiveReport] = useState<InterviewSessionItem | null>(interviews[0] ?? null);
 
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const baseAnswerRef = useRef('');
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const stopAudioMeter = () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micStreamRef.current = null;
+    audioCtxRef.current?.close().catch(() => {});
+    audioCtxRef.current = null;
+    setMicLevel(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      stopAudioMeter();
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeReport && interviews.length > 0) setActiveReport(interviews[0]);
@@ -62,26 +86,63 @@ export function InterviewStudioPage() {
     if (mode === 'voice') speak(qs[0].question);
   };
 
+  const startAudioMeter = async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteFrequencyData(data);
+        const avg = data.reduce((a, b) => a + b, 0) / data.length;
+        setMicLevel(Math.min(100, Math.round((avg / 65) * 100)));
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch {
+      // SpeechRecognition may still handle mic or report permission error
+    }
+  };
+
   const toggleMic = () => {
+    setMicError(null);
     if (listening) {
       recognitionRef.current?.stop();
+      stopAudioMeter();
+      setInterimText('');
       setListening(false);
       return;
     }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
     const SpeechRec = (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      toast.error('Browser voice recognition is unavailable here — type your answer below.');
+      const msg = 'Live voice recognition is not supported in this browser. Please use Chrome/Edge or type your answer.';
+      setMicError(msg);
+      toast.error(msg);
       return;
     }
+
+    baseAnswerRef.current = currentAnswer.trim();
+    setInterimText('');
 
     const rec = new SpeechRec() as {
       continuous: boolean;
       interimResults: boolean;
       lang: string;
-      onresult: (e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void;
-      onerror: () => void;
+      onresult: (e: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+      onerror: (e: { error: string }) => void;
       onend: () => void;
       start: () => void;
       stop: () => void;
@@ -90,21 +151,55 @@ export function InterviewStudioPage() {
     rec.interimResults = true;
     rec.lang = 'en-US';
     rec.onresult = (e) => {
-      const text = Array.from(e.results)
-        .map((r) => r[0].transcript)
-        .join(' ');
-      setCurrentAnswer(text);
+      let finalChunk = '';
+      let interimChunk = '';
+      for (let i = 0; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) finalChunk += `${res[0].transcript} `;
+        else interimChunk += `${res[0].transcript} `;
+      }
+      const combined = [baseAnswerRef.current, finalChunk.trim(), interimChunk.trim()].filter(Boolean).join(' ');
+      setCurrentAnswer(combined);
+      setInterimText(interimChunk.trim());
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
-    recognitionRef.current = rec;
-    setListening(true);
+    rec.onerror = (e) => {
+      const map: Record<string, string> = {
+        'not-allowed': 'Microphone permission denied. Allow mic access in your browser address bar and try again.',
+        'audio-capture': 'No microphone detected. Check your audio input device.',
+        'no-speech': 'No speech detected. Speak closer to your microphone or type your answer.',
+        network: 'Speech recognition service is unreachable right now. You can type your answer below.',
+      };
+      const msg = map[e.error] ?? `Voice capture stopped (${e.error}).`;
+      setMicError(msg);
+      toast.error(msg);
+      stopAudioMeter();
+      setInterimText('');
+      setListening(false);
+    };
+    rec.onend = () => {
+      stopAudioMeter();
+      setInterimText('');
+      setListening(false);
+    };
+
+    try {
+      rec.start();
+      recognitionRef.current = rec;
+      setListening(true);
+      void startAudioMeter();
+    } catch {
+      setMicError('Could not start microphone capture. Please try again.');
+      stopAudioMeter();
+      setListening(false);
+    }
   };
 
   const nextQuestion = async () => {
     if (!activeQuestions) return;
     recognitionRef.current?.stop();
+    stopAudioMeter();
+    setInterimText('');
+    setMicError(null);
     setListening(false);
 
     const updated = [...recordedTurns, { ...activeQuestions[stepIndex], answer: currentAnswer }];
@@ -235,6 +330,34 @@ export function InterviewStudioPage() {
           <h2 className="mt-4 text-lg font-semibold text-fg">{activeQuestions[stepIndex].question}</h2>
 
           <div className="mt-4 space-y-3">
+            {listening && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft/40 px-4 py-2.5 text-xs">
+                <div className="flex items-center gap-2 font-medium text-danger">
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />
+                  Listening… Speak clearly into your microphone
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-muted">Mic level</span>
+                  <div className="h-2 w-28 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full bg-danger transition-all duration-75"
+                      style={{ width: `${Math.max(8, micLevel)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+            {interimText && (
+              <div className="rounded-lg border border-primary/25 bg-primary-soft/40 px-3 py-2 text-xs text-fg">
+                <span className="font-semibold text-primary">Hearing live: </span>
+                <span>{interimText}</span>
+              </div>
+            )}
+            {micError && (
+              <div className="rounded-lg border border-warn/30 bg-warn-soft/50 px-3 py-2 text-xs text-warn">
+                {micError}
+              </div>
+            )}
             <Textarea
               rows={5}
               value={currentAnswer}
