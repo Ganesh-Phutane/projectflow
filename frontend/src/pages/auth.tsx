@@ -42,7 +42,7 @@ function AuthLayout({ title, subtitle, children, footer }: { title: string; subt
 const loginSchema = z.object({ email: z.string().email('Enter a valid e-mail address'), password: z.string().min(1, 'Enter your password') });
 
 export function LoginPage() {
-  const { signIn, user, status } = useAuth();
+  const { signIn, signInDemo, user, status } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
@@ -74,6 +74,17 @@ export function LoginPage() {
         </Field>
         <Button type="submit" className="w-full" loading={form.formState.isSubmitting}>
           Sign in
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full"
+          onClick={() => {
+            signInDemo();
+            navigate('/career/hub', { replace: true });
+          }}
+        >
+          Open 3D Career Studio (Demo)
         </Button>
         <p className="text-center text-sm">
           <Link to="/forgot-password" className="text-primary hover:underline">

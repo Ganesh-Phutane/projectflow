@@ -7,6 +7,7 @@ interface AuthValue {
   user: Profile | null;
   status: 'loading' | 'authed' | 'anon';
   signIn: (email: string, password: string) => Promise<Profile>;
+  signInDemo: (name?: string, email?: string) => Profile;
   signOut: () => Promise<void>;
   /** For flows that return a session themselves (accept-invite). */
   adopt: (s: Session) => void;
@@ -21,6 +22,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => {
     api.setAccessToken(null);
+    try { sessionStorage.removeItem('pf_demo_user'); } catch {}
     setUser(null);
     setStatus('anon');
     qc.clear();
@@ -29,6 +31,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     api.setSessionExpiredHandler(clear);
     let cancelled = false;
+    try {
+      const demo = sessionStorage.getItem('pf_demo_user');
+      if (demo) {
+        setUser(JSON.parse(demo) as Profile);
+        setStatus('authed');
+        return () => {
+          cancelled = true;
+          api.setSessionExpiredHandler(null);
+        };
+      }
+    } catch {
+      // ignore
+    }
     // Resume the session from the httpOnly refresh cookie (the access token is memory-only).
     api.refreshSession().then((s) => {
       if (cancelled) return;
@@ -53,6 +68,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return s.user;
   }, [qc]);
 
+  const signInDemo = useCallback((name = 'Demo Candidate', email = 'candidate@projectflow.local'): Profile => {
+    const demoUser: Profile = {
+      id: 'demo-candidate-001',
+      organizationId: 'demo-org',
+      email,
+      name,
+      role: 'MEMBER',
+      designation: 'Product & Engineering Candidate',
+      department: null,
+      organization: { id: 'demo-org', name: 'ProjectFlow Career Studio', slug: 'projectflow-studio' },
+    };
+    try { sessionStorage.setItem('pf_demo_user', JSON.stringify(demoUser)); } catch {}
+    qc.clear();
+    setUser(demoUser);
+    setStatus('authed');
+    return demoUser;
+  }, [qc]);
+
   const signOut = useCallback(async () => {
     await api.logout();
     clear();
@@ -65,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authed');
   }, [qc]);
 
-  const value = useMemo(() => ({ user, status, signIn, signOut, adopt }), [user, status, signIn, signOut, adopt]);
+  const value = useMemo(() => ({ user, status, signIn, signInDemo, signOut, adopt }), [user, status, signIn, signInDemo, signOut, adopt]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
