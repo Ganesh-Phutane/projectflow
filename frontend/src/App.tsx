@@ -7,6 +7,7 @@ import { can } from '@/lib/constants';
 import { applyTheme, getSavedTheme } from '@/lib/theme';
 import type { Role } from '@/lib/types';
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from '@/pages/auth';
+import { LandingPage } from '@/pages/LandingPage';
 
 // Route-level code splitting keeps the first load small (charts and the board are only fetched when needed).
 const DashboardPage = lazy(() => import('@/pages/dashboard-projects').then((m) => ({ default: m.DashboardPage })));
@@ -67,13 +68,13 @@ export default function App() {
 
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/accept-invite" element={<AcceptInvitePage />} />
 
       <Route element={<Protected />}>
-        <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Lazy><DashboardPage /></Lazy>} />
         <Route path="projects" element={<Lazy><ProjectsPage /></Lazy>} />
         <Route path="projects/:key" element={<Lazy><ProjectDetailPage /></Lazy>} />
