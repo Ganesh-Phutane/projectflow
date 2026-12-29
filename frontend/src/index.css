@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens (RGB triplets so Tailwind opacity modifiers work). Text/background pairs meet WCAG AA. */
+:root {
+  --bg: 244 246 250;
+  --surface: 255 255 255;
+  --surface-2: 248 250 252;
+  --border: 226 232 240;
+  --fg: 15 23 42;
+  --muted: 82 96 117;
+  --primary: 79 70 229;
+  --primary-fg: 255 255 255;
+  --primary-soft: 238 242 255;
+  --danger: 185 28 28;
+  --danger-soft: 254 242 242;
+  --warn: 146 64 14;
+  --warn-soft: 255 247 237;
+  --ok: 21 128 61;
+  --ok-soft: 240 253 244;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --bg: 11 15 25;
+    --surface: 20 26 40;
+    --surface-2: 26 33 50;
+    --border: 45 55 75;
+    --fg: 241 245 249;
+    --muted: 160 174 192;
+    --primary: 129 140 248;
+    --primary-fg: 15 23 42;
+    --primary-soft: 35 40 80;
+    --danger: 252 165 165;
+    --danger-soft: 69 20 25;
+    --warn: 253 186 116;
+    --warn-soft: 66 38 12;
+    --ok: 134 239 172;
+    --ok-soft: 14 52 32;
+  }
+}
+
+:root.dark {
+  --bg: 11 15 25;
+  --surface: 20 26 40;
+  --surface-2: 26 33 50;
+  --border: 45 55 75;
+  --fg: 241 245 249;
+  --muted: 160 174 192;
+  --primary: 129 140 248;
+  --primary-fg: 15 23 42;
+  --primary-soft: 35 40 80;
+  --danger: 252 165 165;
+  --danger-soft: 69 20 25;
+  --warn: 253 186 116;
+  --warn-soft: 66 38 12;
+  --ok: 134 239 172;
+  --ok-soft: 14 52 32;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-bg text-fg font-sans antialiased; }
+:focus-visible { outline: 2px solid rgb(var(--primary)); outline-offset: 2px; border-radius: 4px; }
+::selection { background: rgb(var(--primary) / 0.25); }
+
+/* 3D UI Primitives */
+.perspective-1000 { perspective: 1000px; }
+.preserve-3d { transform-style: preserve-3d; }
+.backface-hidden { backface-visibility: hidden; }
+
+.shadow-3d {
+  box-shadow:
+    0 2px 4px rgb(15 23 42 / 0.05),
+    0 10px 24px -6px rgb(79 70 229 / 0.14),
+    0 20px 38px -12px rgb(15 23 42 / 0.12),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+
+:root.dark .shadow-3d {
+  box-shadow:
+    0 4px 8px rgb(0 0 0 / 0.35),
+    0 14px 30px -8px rgb(99 102 241 / 0.24),
+    0 24px 44px -14px rgb(0 0 0 / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+
+.grid-3d-floor {
+  background-image:
+    linear-gradient(to right, rgb(var(--primary) / 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--primary) / 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@keyframes float3d {
+  0%, 100% { transform: translate3d(0, 0, 12px); }
+  50% { transform: translate3d(0, -6px, 20px); }
+}
+
+.animate-float-3d {
+  animation: float3d 5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .animate-float-3d { animation: none !important; }
+}

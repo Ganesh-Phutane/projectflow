@@ -1,0 +1,633 @@
+// ProjectFlow MVP schema (PRD section 7).
+// Rules applied: UUID PKs, organization_id on every tenant-owned row, FKs everywhere,
+// created_at/updated_at (+ created_by/updated_by on main business tables, stored as plain
+// UUID columns so that deactivating a user never blocks history), soft delete via deleted_at,
+// indexes on organization_id / project_id / assignee_id / status / due_date.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ORG_ADMIN
+  PROJECT_MANAGER
+  TEAM_LEAD
+  MEMBER
+  VIEWER
+}
+
+enum ProjectVisibility {
+  PRIVATE
+  ORGANIZATION
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+}
+
+enum ProjectCategory {
+  SOFTWARE_DEVELOPMENT
+  QA_AUTOMATION
+  WEBSITE
+  MOBILE
+  HR_OPERATIONS
+  OTHER
+}
+
+enum Priority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum IssueType {
+  EPIC
+  STORY
+  TASK
+  SUBTASK
+  BUG
+  ENHANCEMENT
+  TEST_TASK
+}
+
+enum StatusCategory {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_REASSIGNED
+  TASK_COMMENT
+  TASK_COMPLETED
+  TASK_REOPENED
+  TASK_DUE_SOON
+  TASK_OVERDUE
+  REASSIGNMENT_REQUESTED
+  PROJECT_ADDED
+}
+
+model Organization {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String   @unique
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  createdById String?  @map("created_by") @db.Uuid
+  updatedById String?  @map("updated_by") @db.Uuid
+
+  users         User[]
+  departments   Department[]
+  teams         Team[]
+  projects      Project[]
+  invitations   Invitation[]
+  labels        Label[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  // null only for the platform-level SUPER_ADMIN
+  organizationId String?   @map("organization_id") @db.Uuid
+  email          String    @unique // stored lower-case; unique across the platform so login needs no org slug
+  name           String
+  passwordHash   String?   @map("password_hash") // null until the invitation is accepted
+  role           Role
+  designation    String?
+  departmentId   String?   @map("department_id") @db.Uuid
+  isActive       Boolean   @default(true) @map("is_active")
+  lastLoginAt    DateTime? @map("last_login_at")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+  department   Department?   @relation(fields: [departmentId], references: [id])
+
+  teamMemberships TeamMember[]
+  ledTeams        Team[]          @relation("TeamLead")
+  managedProjects Project[]       @relation("ProjectManager")
+  projectMembers  ProjectMember[]
+  assignedIssues  Issue[]         @relation("IssueAssignee")
+  reportedIssues  Issue[]         @relation("IssueReporter")
+  comments        IssueComment[]
+  watching        Watcher[]
+  notifications   Notification[]
+  refreshTokens   RefreshToken[]
+  resetTokens     PasswordResetToken[]
+  invitations     Invitation[]    @relation("InvitationUser")
+  issueHistory    IssueHistory[]
+
+  careerProfile         CareerProfile?
+  resumes               ResumeDocument[]
+  jobApplications       JobApplication[]
+  mockInterviews        MockInterviewSession[]
+  growthGoals           GrowthGoal[]
+  learningActivities    LearningActivity[]
+  savedOpportunities    SavedOpportunity[]
+
+  @@index([organizationId])
+  @@index([organizationId, role])
+  @@map("users")
+}
+
+model Department {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  description    String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  users        User[]
+  teams        Team[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("departments")
+}
+
+model Team {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  departmentId   String?   @map("department_id") @db.Uuid
+  name           String
+  description    String?
+  leadId         String?   @map("lead_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  department   Department?  @relation(fields: [departmentId], references: [id])
+  lead         User?        @relation("TeamLead", fields: [leadId], references: [id])
+  members      TeamMember[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("teams")
+}
+
+model TeamMember {
+  teamId         String   @map("team_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id])
+
+  @@id([teamId, userId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model Project {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  name           String
+  key            String // e.g. JLR, unique per organization
+  description    String?
+  managerId      String            @map("manager_id") @db.Uuid
+  category       ProjectCategory
+  priority       Priority
+  status         ProjectStatus
+  startDate      DateTime          @map("start_date") @db.Date
+  endDate        DateTime?         @map("end_date") @db.Date
+  visibility     ProjectVisibility
+  issueCounter   Int               @default(0) @map("issue_counter")
+  archivedAt     DateTime?         @map("archived_at")
+  deletedAt      DateTime?         @map("deleted_at")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+  createdById    String?           @map("created_by") @db.Uuid
+  updatedById    String?           @map("updated_by") @db.Uuid
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  manager      User            @relation("ProjectManager", fields: [managerId], references: [id])
+  members      ProjectMember[]
+  statuses     IssueStatus[]
+  issues       Issue[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+  @@index([organizationId, archivedAt])
+  @@index([managerId])
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId      String   @map("project_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@id([projectId, userId])
+  @@index([organizationId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+// Per-project workflow. Seeded with the 6 default statuses; admin editing is a later phase.
+model IssueStatus {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  projectId      String         @map("project_id") @db.Uuid
+  name           String
+  description    String?
+  category       StatusCategory
+  position       Int
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues  Issue[]
+
+  @@unique([projectId, name])
+  @@index([organizationId])
+  @@index([projectId, position])
+  @@map("issue_statuses")
+}
+
+model Issue {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  number         Int // human key = project.key + "-" + number
+  type           IssueType
+  summary        String
+  description    String?
+  statusId       String    @map("status_id") @db.Uuid
+  priority       Priority  @default(MEDIUM)
+  assigneeId     String?   @map("assignee_id") @db.Uuid
+  reporterId     String    @map("reporter_id") @db.Uuid
+  parentId       String?   @map("parent_id") @db.Uuid
+  startDate      DateTime? @map("start_date") @db.Date
+  dueDate        DateTime? @map("due_date") @db.Date
+  estimateHours  Float?    @map("estimate_hours")
+  completedAt    DateTime? @map("completed_at")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  createdById    String?   @map("created_by") @db.Uuid
+  updatedById    String?   @map("updated_by") @db.Uuid
+
+  project  Project     @relation(fields: [projectId], references: [id])
+  status   IssueStatus @relation(fields: [statusId], references: [id])
+  assignee User?       @relation("IssueAssignee", fields: [assigneeId], references: [id])
+  reporter User        @relation("IssueReporter", fields: [reporterId], references: [id])
+  parent   Issue?      @relation("IssueTree", fields: [parentId], references: [id])
+  children Issue[]     @relation("IssueTree")
+
+  comments IssueComment[]
+  history  IssueHistory[]
+  labels   IssueLabel[]
+  watchers Watcher[]
+
+  @@unique([projectId, number])
+  @@index([organizationId])
+  @@index([organizationId, deletedAt])
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([statusId])
+  @@index([dueDate])
+  @@index([parentId])
+  @@map("issues")
+}
+
+model Label {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  issues       IssueLabel[]
+
+  @@unique([organizationId, name])
+  @@map("labels")
+}
+
+model IssueLabel {
+  issueId        String @map("issue_id") @db.Uuid
+  labelId        String @map("label_id") @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, labelId])
+  @@index([labelId])
+  @@index([organizationId])
+  @@map("issue_labels")
+}
+
+model Watcher {
+  issueId        String   @map("issue_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@id([issueId, userId])
+  @@index([userId])
+  @@index([organizationId])
+  @@map("watchers")
+}
+
+model IssueComment {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  issueId        String    @map("issue_id") @db.Uuid
+  authorId       String    @map("author_id") @db.Uuid
+  body           String
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  issue  Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author User  @relation(fields: [authorId], references: [id])
+
+  @@index([issueId, createdAt])
+  @@index([organizationId])
+  @@map("issue_comments")
+}
+
+// Append-only change log for tasks (FR-TASK-008, AC-008).
+model IssueHistory {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  issueId        String   @map("issue_id") @db.Uuid
+  actorId        String   @map("actor_id") @db.Uuid
+  field          String
+  oldValue       String?  @map("old_value")
+  newValue       String?  @map("new_value")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor User  @relation(fields: [actorId], references: [id])
+
+  @@index([issueId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("issue_history")
+}
+
+model Notification {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  type           NotificationType
+  title          String
+  body           String?
+  issueId        String?          @map("issue_id") @db.Uuid
+  projectId      String?          @map("project_id") @db.Uuid
+  readAt         DateTime?        @map("read_at")
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@index([userId, readAt, createdAt])
+  @@index([organizationId])
+  @@index([issueId, type, userId, createdAt])
+  @@map("notifications")
+}
+
+// Immutable (a trigger created in the first migration rejects UPDATE/DELETE).
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
+  action         String
+  entityType     String?  @map("entity_type")
+  entityId       String?  @map("entity_id")
+  metadata       Json?
+  ip             String?
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([actorId])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model Invitation {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  email          String
+  role           Role
+  tokenHash      String    @unique @map("token_hash")
+  invitedById    String?   @map("invited_by") @db.Uuid
+  expiresAt      DateTime  @map("expires_at")
+  acceptedAt     DateTime? @map("accepted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation("InvitationUser", fields: [userId], references: [id])
+
+  @@index([organizationId])
+  @@index([userId])
+  @@map("invitations")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  familyId     String    @map("family_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at")
+  revokedAt    DateTime? @map("revoked_at")
+  replacedById String?   @map("replaced_by") @db.Uuid
+  ip           String?
+  userAgent    String?   @map("user_agent")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Career & Hiring Studio (Nexora parity)
+// ---------------------------------------------------------------------------
+
+model CareerProfile {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @map("user_id") @db.Uuid
+  preferredField     String   @default("IT") @map("preferred_field")
+  workMode           String   @default("Hybrid") @map("work_mode")
+  experienceLevel    String   @default("Mid-Level") @map("experience_level")
+  headline           String?
+  bio                String?
+  phone              String?
+  location           String?
+  linkedinUrl        String?  @map("linkedin_url")
+  portfolioUrl       String?  @map("portfolio_url")
+  githubUrl          String?  @map("github_url")
+  skills             String[] @default([])
+  targetRoles        String[] @default([]) @map("target_roles")
+  interestsData      Json?    @map("interests_data")
+  assessmentData     Json?    @map("assessment_data")
+  potentialReport    Json?    @map("potential_report")
+  consentPreferences Json?    @map("consent_preferences")
+  timezone           String   @default("Local")
+  themePreference    String   @default("system") @map("theme_preference")
+  onboarded          Boolean  @default(false)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("career_profiles")
+}
+
+model ResumeDocument {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  title         String
+  fileName      String   @map("file_name")
+  mimeType      String   @map("mime_type")
+  fileSize      Int      @map("file_size")
+  notes         String?
+  extractedText String   @map("extracted_text")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("resume_documents")
+}
+
+model JobApplication {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  jobId          String   @map("job_id")
+  jobTitle       String   @map("job_title")
+  companyName    String   @map("company_name")
+  field          String
+  workMode       String   @map("work_mode")
+  location       String
+  status         String   @default("Submitted")
+  notes          String?
+  resumeSnapshot Json?    @map("resume_snapshot")
+  appliedAt      DateTime @default(now()) @map("applied_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("job_applications")
+}
+
+model MockInterviewSession {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  jobTitle      String   @map("job_title")
+  companyName   String   @default("Target Studio") @map("company_name")
+  interviewMode String   @map("interview_mode")
+  resumeId      String?  @map("resume_id")
+  transcript    Json
+  scores        Json
+  feedback      Json
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("mock_interview_sessions")
+}
+
+model GrowthGoal {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  title      String
+  category   String
+  targetDate String?  @map("target_date")
+  status     String   @default("Planned")
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("growth_goals")
+}
+
+model LearningActivity {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String
+  type      String
+  provider  String
+  hours     Float    @default(1)
+  date      String
+  status    String   @default("Completed")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("learning_activities")
+}
+
+model SavedOpportunity {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  jobId     String   @map("job_id")
+  jobData   Json     @map("job_data")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([userId])
+  @@map("saved_opportunities")
+}
