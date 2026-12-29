@@ -545,8 +545,8 @@ export function standaloneApi<T>(path: string, method = 'GET', body?: unknown): 
     return created as T;
   }
 
-  if (clean.startsWith('/projects/') && clean.endsWith('/report')) {
-    const key = clean.split('/')[2];
+  if ((clean.startsWith('/projects/') && clean.endsWith('/report')) || clean.startsWith('/reports/project/')) {
+    const key = clean.startsWith('/reports/project/') ? clean.split('/')[3] : clean.split('/')[2];
     const proj = db.projects.find((p) => p.key === key || p.id === key) ?? db.projects[0];
     const pIssues = db.issues.filter((i) => i.project.id === proj.id);
     const done = pIssues.filter((i) => i.status.category === 'DONE').length;
@@ -701,6 +701,16 @@ export function standaloneApi<T>(path: string, method = 'GET', body?: unknown): 
       saveDb(db);
     }
     return { items: db.notifications, total: db.notifications.length, unreadCount: db.notifications.filter((n) => !n.readAt).length, page: 1, pageSize: 20 } as T;
+  }
+  if (clean === '/organization') {
+    const org = me?.organization ?? ORGS.bharat;
+    return {
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      createdAt: daysFromNow(-90),
+      _count: { users: orgUsers.length, projects: db.projects.length, teams: 1, departments: 2 },
+    } as T;
   }
   if (clean === '/audit') return { items: [], total: 0, page: 1, pageSize: 20 } as T;
   if (clean === '/organizations') {
