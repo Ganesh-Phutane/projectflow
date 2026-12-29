@@ -7,6 +7,7 @@ interface AuthValue {
   user: Profile | null;
   status: 'loading' | 'authed' | 'anon';
   signIn: (email: string, password: string) => Promise<Profile>;
+  signUp: (name: string, email: string, password: string) => Promise<Profile>;
   signInDemo: (name?: string, email?: string) => Profile;
   signOut: () => Promise<void>;
   /** For flows that return a session themselves (accept-invite). */
@@ -56,6 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return s.user;
   }, [qc]);
 
+  const signUp = useCallback(async (name: string, email: string, password: string) => {
+    const s = await api.register(name, email, password);
+    qc.clear();
+    setUser(s.user);
+    setStatus('authed');
+    return s.user;
+  }, [qc]);
+
   const signInDemo = useCallback((name = 'Demo Candidate', email = 'candidate@projectflow.local'): Profile => {
     const demoUser: Profile = {
       id: 'demo-candidate-001',
@@ -86,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authed');
   }, [qc]);
 
-  const value = useMemo(() => ({ user, status, signIn, signInDemo, signOut, adopt }), [user, status, signIn, signInDemo, signOut, adopt]);
+  const value = useMemo(() => ({ user, status, signIn, signUp, signInDemo, signOut, adopt }), [user, status, signIn, signUp, signInDemo, signOut, adopt]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

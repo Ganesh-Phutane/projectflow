@@ -1,3 +1,4 @@
+import { clearStandaloneSession, getStandaloneSession, standaloneApi, standaloneLogin, standaloneRegister } from './standalone-api';
 import type { Session } from './types';
 
 const BASE = '/api';
@@ -75,6 +76,11 @@ async function parse<T>(res: Response): Promise<T> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function doRefresh(): Promise<Session | null> {
+  const standalone = getStandaloneSession();
+  if (standalone) {
+    accessToken = standalone.accessToken;
+    return standalone;
+  }
   const run = async (): Promise<Session | null> => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -111,6 +117,9 @@ export function refreshSession(): Promise<Session | null> {
 }
 
 export async function api<T = unknown>(path: string, o: Options = {}): Promise<T> {
+  if (getStandaloneSession() && !path.startsWith('/auth/')) {
+    return standaloneApi<T>(path, o.method ?? 'GET', o.body);
+  }
   let res = await send(path, o);
   if (res.status === 401 && o.auth !== false && !path.startsWith('/auth/')) {
     const session = await refreshSession();
@@ -120,14 +129,47 @@ export async function api<T = unknown>(path: string, o: Options = {}): Promise<T
   return parse<T>(res);
 }
 
-export function login(email: string, password: string) {
-  return api<Session>('/auth/login', { method: 'POST', body: { email, password }, auth: false }).then((s) => {
+export async function login(email: string, password: string) {
+  try {
+    const s = await api<Session>('/auth/login', { method: 'POST', body: { email, password }, auth: false });
     accessToken = s.accessToken;
     return s;
-  });
+  } catch (err) {
+    // When deployed frontend-only on Vercel (no /api backend), fall back to standalone seeded accounts.
+    if (err instanceof ApiError && (err.status === 404 || err.status === 502 || err.status === 405)) {
+      try {
+        const s = standaloneLogin(email, password);
+        accessToken = s.accessToken;
+        return s;
+      } catch (loginErr) {
+        throw new ApiError(401, (loginErr as Error).message);
+      }
+    }
+    throw err;
+  }
+}
+
+export async function register(name: string, email: string, password: string) {
+  try {
+    const s = await api<Session>('/auth/register', { method: 'POST', body: { name, email, password }, auth: false });
+    accessToken = s.accessToken;
+    return s;
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 404 || err.status === 502 || err.status === 405)) {
+      try {
+        const s = standaloneRegister(name, email, password);
+        accessToken = s.accessToken;
+        return s;
+      } catch (regErr) {
+        throw new ApiError(409, (regErr as Error).message);
+      }
+    }
+    throw err;
+  }
 }
 
 export async function logout() {
+  clearStandaloneSession();
   try {
     await fetch(`${BASE}/auth/logout`, { method: 'POST', credentials: 'include', headers: { 'X-PF-CSRF': '1' } });
   } finally {

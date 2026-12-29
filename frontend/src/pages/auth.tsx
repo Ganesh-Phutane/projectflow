@@ -38,16 +38,23 @@ function AuthLayout({ title, subtitle, children, footer }: { title: string; subt
   );
 }
 
-// ------------------------------------------------------------- UI-001 Login
+// ------------------------------------------------------------- UI-001 Login & Sign Up
 const loginSchema = z.object({ email: z.string().email('Enter a valid e-mail address'), password: z.string().min(1, 'Enter your password') });
+const registerSchema = z.object({
+  name: z.string().min(2, 'Enter your full name'),
+  email: z.string().email('Enter a valid e-mail address'),
+  password: z.string().min(6, 'Use at least 6 characters'),
+});
 
 export function LoginPage() {
-  const { signIn, user, status } = useAuth();
+  const { signIn, signUp, user, status } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
+  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [error, setError] = useState<unknown>(null);
   const form = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
+  const regForm = useForm<z.infer<typeof registerSchema>>({ resolver: zodResolver(registerSchema) });
 
   if (status === 'loading') return <Spinner />;
   if (user) return <Navigate to={from ?? (user.role === 'SUPER_ADMIN' ? '/organizations' : '/dashboard')} replace />;
@@ -62,28 +69,81 @@ export function LoginPage() {
     }
   });
 
+  const submitRegister = regForm.handleSubmit(async (v) => {
+    setError(null);
+    try {
+      await signUp(v.name, v.email, v.password);
+      navigate('/career/hub', { replace: true });
+    } catch (e) {
+      setError(e);
+    }
+  });
+
   return (
-    <AuthLayout title="Sign in" subtitle="Welcome back. Enter your work account details.">
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <ErrorBanner error={error} />
-        <Field label="E-mail" error={form.formState.errors.email?.message} required>
-          {(p) => <Input type="email" autoComplete="username" autoFocus {...p} {...form.register('email')} />}
-        </Field>
-        <Field label="Password" error={form.formState.errors.password?.message} required>
-          {(p) => <Input type="password" autoComplete="current-password" {...p} {...form.register('password')} />}
-        </Field>
-        <Button type="submit" className="w-full" loading={form.formState.isSubmitting}>
+    <AuthLayout
+      title={mode === 'login' ? 'Sign in' : 'Create account'}
+      subtitle={mode === 'login' ? 'Welcome back. Enter your account details.' : 'Create your ProjectFlow & Career Studio account.'}
+    >
+      <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1">
+        <button
+          type="button"
+          onClick={() => { setMode('login'); setError(null); }}
+          className={`rounded-md py-1.5 text-sm font-medium transition-colors ${mode === 'login' ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+        >
           Sign in
-        </Button>
-        <p className="flex items-center justify-between text-sm">
-          <Link to="/" className="text-muted hover:text-fg hover:underline">
-            ← Back to home
-          </Link>
-          <Link to="/forgot-password" className="text-primary hover:underline">
-            Forgot your password?
-          </Link>
-        </p>
-      </form>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setMode('register'); setError(null); }}
+          className={`rounded-md py-1.5 text-sm font-medium transition-colors ${mode === 'register' ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+        >
+          Sign up
+        </button>
+      </div>
+
+      {mode === 'login' ? (
+        <form onSubmit={submit} noValidate className="space-y-4">
+          <ErrorBanner error={error} />
+          <Field label="E-mail" error={form.formState.errors.email?.message} required>
+            {(p) => <Input type="email" autoComplete="username" autoFocus {...p} {...form.register('email')} />}
+          </Field>
+          <Field label="Password" error={form.formState.errors.password?.message} required>
+            {(p) => <Input type="password" autoComplete="current-password" {...p} {...form.register('password')} />}
+          </Field>
+          <Button type="submit" className="w-full" loading={form.formState.isSubmitting}>
+            Sign in
+          </Button>
+          <p className="flex items-center justify-between text-sm">
+            <Link to="/" className="text-muted hover:text-fg hover:underline">
+              ← Back to home
+            </Link>
+            <Link to="/forgot-password" className="text-primary hover:underline">
+              Forgot your password?
+            </Link>
+          </p>
+        </form>
+      ) : (
+        <form onSubmit={submitRegister} noValidate className="space-y-4">
+          <ErrorBanner error={error} />
+          <Field label="Full name" error={regForm.formState.errors.name?.message} required>
+            {(p) => <Input type="text" autoComplete="name" autoFocus {...p} {...regForm.register('name')} />}
+          </Field>
+          <Field label="E-mail" error={regForm.formState.errors.email?.message} required>
+            {(p) => <Input type="email" autoComplete="email" {...p} {...regForm.register('email')} />}
+          </Field>
+          <Field label="Password" error={regForm.formState.errors.password?.message} required>
+            {(p) => <Input type="password" autoComplete="new-password" {...p} {...regForm.register('password')} />}
+          </Field>
+          <Button type="submit" className="w-full" loading={regForm.formState.isSubmitting}>
+            Create account
+          </Button>
+          <p className="text-center text-sm">
+            <Link to="/" className="text-muted hover:text-fg hover:underline">
+              ← Back to home
+            </Link>
+          </p>
+        </form>
+      )}
     </AuthLayout>
   );
 }
