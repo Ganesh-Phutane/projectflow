@@ -1,4 +1,4 @@
-import { clearStandaloneSession, getStandaloneSession, standaloneApi, standaloneLogin, standaloneRegister } from './standalone-api';
+import { clearStandaloneSession, getStandaloneSession, standaloneApi, standaloneLogin, standaloneRegister, type RegisterPayload } from './standalone-api';
 import type { Session } from './types';
 
 const BASE = '/api';
@@ -149,15 +149,15 @@ export async function login(email: string, password: string) {
   }
 }
 
-export async function register(name: string, email: string, password: string) {
+export async function register(payload: RegisterPayload) {
   try {
-    const s = await api<Session>('/auth/register', { method: 'POST', body: { name, email, password }, auth: false });
+    const s = await api<Session>('/auth/register', { method: 'POST', body: payload, auth: false });
     accessToken = s.accessToken;
     return s;
   } catch (err) {
     if (err instanceof ApiError && (err.status === 404 || err.status === 502 || err.status === 405)) {
       try {
-        const s = standaloneRegister(name, email, password);
+        const s = standaloneRegister(payload);
         accessToken = s.accessToken;
         return s;
       } catch (regErr) {

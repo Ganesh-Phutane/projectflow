@@ -1,13 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as api from '@/lib/api';
+import type { RegisterPayload } from '@/lib/standalone-api';
 import type { Profile, Session } from '@/lib/types';
 
 interface AuthValue {
   user: Profile | null;
   status: 'loading' | 'authed' | 'anon';
   signIn: (email: string, password: string) => Promise<Profile>;
-  signUp: (name: string, email: string, password: string) => Promise<Profile>;
+  signUp: (payload: RegisterPayload) => Promise<Profile>;
   signInDemo: (name?: string, email?: string) => Profile;
   signOut: () => Promise<void>;
   /** For flows that return a session themselves (accept-invite). */
@@ -57,8 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return s.user;
   }, [qc]);
 
-  const signUp = useCallback(async (name: string, email: string, password: string) => {
-    const s = await api.register(name, email, password);
+  const signUp = useCallback(async (payload: RegisterPayload) => {
+    const s = await api.register(payload);
     qc.clear();
     setUser(s.user);
     setStatus('authed');

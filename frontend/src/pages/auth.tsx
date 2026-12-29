@@ -6,9 +6,12 @@ import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 import { useAuth } from '@/auth/AuthContext';
-import { Button, ErrorBanner, Field, Input, Spinner } from '@/components/ui';
+import { Button, ErrorBanner, Field, Input, Select, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
-import type { Session } from '@/lib/types';
+import { SECTORS } from '@/lib/career';
+import { ORG_ROLES, ROLE_LABEL } from '@/lib/constants';
+import { SAMPLE_ORGS } from '@/lib/standalone-api';
+import type { Role, Session } from '@/lib/types';
 
 const password = z
   .string()
@@ -44,6 +47,10 @@ const registerSchema = z.object({
   name: z.string().min(2, 'Enter your full name'),
   email: z.string().email('Enter a valid e-mail address'),
   password: z.string().min(6, 'Use at least 6 characters'),
+  role: z.enum(['ORG_ADMIN', 'PROJECT_MANAGER', 'TEAM_LEAD', 'MEMBER', 'VIEWER']),
+  organizationId: z.string().min(1),
+  organizationName: z.string().optional(),
+  sector: z.string().min(1),
 });
 
 export function LoginPage() {
@@ -54,7 +61,11 @@ export function LoginPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [error, setError] = useState<unknown>(null);
   const form = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
-  const regForm = useForm<z.infer<typeof registerSchema>>({ resolver: zodResolver(registerSchema) });
+  const regForm = useForm<z.infer<typeof registerSchema>>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: { role: 'MEMBER', organizationId: SAMPLE_ORGS[0].id, sector: 'IT' },
+  });
+  const selectedOrg = regForm.watch('organizationId');
 
   if (status === 'loading') return <Spinner />;
   if (user) return <Navigate to={from ?? (user.role === 'SUPER_ADMIN' ? '/organizations' : '/dashboard')} replace />;
@@ -72,8 +83,16 @@ export function LoginPage() {
   const submitRegister = regForm.handleSubmit(async (v) => {
     setError(null);
     try {
-      await signUp(v.name, v.email, v.password);
-      navigate('/career/hub', { replace: true });
+      const u = await signUp({
+        name: v.name,
+        email: v.email,
+        password: v.password,
+        role: v.role as Role,
+        organizationId: v.organizationId === '__new__' ? undefined : v.organizationId,
+        organizationName: v.organizationId === '__new__' ? v.organizationName : undefined,
+        sector: v.sector,
+      });
+      navigate(u.role === 'MEMBER' ? '/career/hub' : '/dashboard', { replace: true });
     } catch (e) {
       setError(e);
     }
@@ -134,6 +153,41 @@ export function LoginPage() {
           <Field label="Password" error={regForm.formState.errors.password?.message} required>
             {(p) => <Input type="password" autoComplete="new-password" {...p} {...regForm.register('password')} />}
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Account role" required>
+              {(p) => (
+                <Select {...p} {...regForm.register('role')}>
+                  {ORG_ROLES.map((r) => (
+                    <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Industry sector" required>
+              {(p) => (
+                <Select {...p} {...regForm.register('sector')}>
+                  {SECTORS.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </div>
+          <Field label="Organization / Company" required>
+            {(p) => (
+              <Select {...p} {...regForm.register('organizationId')}>
+                {SAMPLE_ORGS.map((o) => (
+                  <option key={o.id} value={o.id}>{o.name}</option>
+                ))}
+                <option value="__new__">+ Create new organization…</option>
+              </Select>
+            )}
+          </Field>
+          {selectedOrg === '__new__' && (
+            <Field label="New organization name" required>
+              {(p) => <Input {...p} placeholder="e.g. Acme Tech Pvt Ltd" {...regForm.register('organizationName')} />}
+            </Field>
+          )}
           <Button type="submit" className="w-full" loading={regForm.formState.isSubmitting}>
             Create account
           </Button>
